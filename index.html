@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WNR Script & Web Packager</title>
+<style>
+  :root {
+    --bg: #070b14;
+    --card: rgba(15, 23, 42, 0.85);
+    --border: rgba(56, 189, 248, 0.25);
+    --accent: #38bdf8;
+    --accent2: #818cf8;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --ok: #10b981;
+  }
+  * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+  body {
+    margin: 0; padding: 16px; min-height: 100vh; color: var(--text);
+    background: radial-gradient(circle at top right, #111c36, #070b14 60%);
+  }
+  .wrap { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 16px; padding: 16px; backdrop-filter: blur(12px);
+  }
+  h1 { margin: 0; font-size: 1.25rem; }
+  p { margin: 4px 0 0; color: var(--muted); font-size: 0.85rem; }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+  .tab {
+    padding: 10px; border-radius: 10px; border: 1px solid var(--border);
+    background: rgba(2, 6, 23, 0.7); color: var(--muted); font-weight: 600; cursor: pointer;
+  }
+  .tab.active {
+    color: #fff; border-color: var(--accent);
+    background: linear-gradient(135deg, rgba(56,189,248,0.22), rgba(129,140,248,0.22));
+  }
+  .drop {
+    border: 1.5px dashed var(--accent); border-radius: 12px; padding: 20px;
+    text-align: center; cursor: pointer; background: rgba(56,189,248,0.05);
+  }
+  .drop input { display: none; }
+  .drop strong { display: block; color: var(--accent); margin-bottom: 4px; }
+  .list {
+    margin-top: 10px; max-height: 180px; overflow: auto; display: none;
+    background: rgba(2,6,23,0.65); border-radius: 10px; padding: 8px; font-size: 0.8rem;
+  }
+  .item {
+    display: flex; justify-content: space-between; gap: 10px;
+    padding: 5px 4px; border-bottom: 1px solid rgba(255,255,255,0.06);
+  }
+  .item:last-child { border-bottom: none; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 520px) { .grid { grid-template-columns: 1fr; } }
+  label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; }
+  input, select {
+    width: 100%; padding: 9px 10px; border-radius: 9px; border: 1px solid var(--border);
+    background: rgba(2,6,23,0.8); color: #fff; outline: none;
+  }
+  .btn {
+    width: 100%; padding: 13px; border: none; border-radius: 12px; cursor: pointer;
+    font-weight: 700; font-size: 0.96rem; color: #020617;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+  }
+  .status { margin-top: 10px; font-size: 0.84rem; color: var(--ok); min-height: 18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1>Web Script Packager</h1>
+    <p>Pilih file atau folder apa saja (HTML, JS, JSON, Lua, Python, dll.) lalu download paket ZIP siap pakai.</p>
+  </div>
+
+  <div class="card">
+    <div class="tabs">
+      <button type="button" class="tab active" id="btnFile" onclick="setMode('file')">Pilih File</button>
+      <button type="button" class="tab" id="btnFolder" onclick="setMode('folder')">Pilih Folder</button>
+    </div>
+
+    <div class="drop" onclick="pick()">
+      <strong id="title">Klik untuk pilih file (bisa banyak)</strong>
+      <span id="sub">Mendukung .html, .js, .json, .lua, .py, .css, .xml, dll.</span>
+      <input type="file" id="fileInput" multiple>
+      <input type="file" id="folderInput" webkitdirectory directory multiple>
+    </div>
+
+    <div class="list" id="list"></div>
+
+    <div class="grid" style="margin-top:12px;">
+      <div>
+        <label>Nama Paket / App</label>
+        <input type="text" id="pkgName" value="WNR_Bundle">
+      </div>
+      <div>
+        <label>Entry / Target Utama</label>
+        <select id="entrySelect"><option value="AUTO">AUTO (Semua Script)</option></select>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <button type="button" class="btn" onclick="exportZip()">Download ZIP</button>
+    <div class="status" id="status"></div>
+  </div>
+</div>
+
+<script>
+let mode = 'file';
+let files = [];
+
+function setMode(m) {
+  mode = m;
+  document.getElementById('btnFile').classList.toggle('active', m === 'file');
+  document.getElementById('btnFolder').classList.toggle('active', m === 'folder');
+  document.getElementById('title').textContent = m === 'file'
+    ? 'Klik untuk pilih file (bisa banyak)'
+    : 'Klik untuk pilih seluruh folder';
+}
+
+function pick() {
+  if (mode === 'file') document.getElementById('fileInput').click();
+  else document.getElementById('folderInput').click();
+}
+
+function relPath(f) {
+  return (f.webkitRelativePath && f.webkitRelativePath.length > 0)
+    ? f.webkitRelativePath.replace(/^[^/]+\//, '')
+    : f.name;
+}
+
+function onPick(fileList) {
+  files = Array.from(fileList || []);
+  const list = document.getElementById('list');
+  const sel = document.getElementById('entrySelect');
+  list.innerHTML = '';
+  sel.innerHTML = '<option value="AUTO">AUTO (Semua Script)</option>';
+
+  if (!files.length) {
+    list.style.display = 'none';
+    return;
+  }
+  list.style.display = 'block';
+
+  files.forEach(f => {
+    const p = relPath(f);
+    const row = document.createElement('div');
+    row.className = 'item';
+    row.innerHTML = `<span>${p}</span><span style="color:#64748b">${(f.size/1024).toFixed(1)} KB</span>`;
+    list.appendChild(row);
+
+    const opt = document.createElement('option');
+    opt.value = p;
+    opt.textContent = p;
+    sel.appendChild(opt);
+  });
+
+  const htmlFirst = files.map(relPath).find(p => p.toLowerCase().endsWith('.html'));
+  if (htmlFirst) sel.value = htmlFirst;
+  document.getElementById('status').textContent = `${files.length} file siap di-export.`;
+}
+
+document.getElementById('fileInput').addEventListener('change', e => onPick(e.target.files));
+document.getElementById('folderInput').addEventListener('change', e => onPick(e.target.files));
+
+const crcTable = new Uint32Array(256).map((_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+  return c >>> 0;
+});
+function crc32(bytes) {
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < bytes.length; i++) c = crcTable[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+function u16(v) { return [v & 255, (v >>> 8) & 255]; }
+function u32(v) { return [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255]; }
+function enc(s) { return new TextEncoder().encode(s); }
+
+function makeZip(entries) {
+  const local = [], central = [];
+  let offset = 0;
+  for (const e of entries) {
+    const name = enc(e.path);
+    const data = e.bytes;
+    const crc = crc32(data);
+    const lh = new Uint8Array([0x50,0x4b,0x03,0x04,...u16(20),...u16(0),...u16(0),...u16(0),...u16(0),...u32(crc),...u32(data.length),...u32(data.length),...u16(name.length),...u16(0)]);
+    local.push(lh, name, data);
+    const ch = new Uint8Array([0x50,0x4b,0x01,0x02,...u16(20),...u16(20),...u16(0),...u16(0),...u16(0),...u16(0),...u32(crc),...u32(data.length),...u32(data.length),...u16(name.length),...u16(0),...u16(0),...u16(0),...u16(0),...u32(0),...u32(offset)]);
+    central.push(ch, name);
+    offset += lh.length + name.length + data.length;
+  }
+  const cSize = central.reduce((a, b) => a + b.length, 0);
+  const eocd = new Uint8Array([0x50,0x4b,0x05,0x06,...u16(0),...u16(0),...u16(entries.length),...u16(entries.length),...u32(cSize),...u32(offset),...u16(0)]);
+  return new Blob([...local, ...central, eocd], { type: 'application/zip' });
+}
+
+async function exportZip() {
+  if (!files.length) {
+    document.getElementById('status').textContent = 'Pilih file atau folder dulu.';
+    return;
+  }
+  const name = (document.getElementById('pkgName').value.trim() || 'WNR_Bundle').replace(/\s+/g, '_');
+  const entry = document.getElementById('entrySelect').value;
+  const entries = [];
+
+  for (const f of files) {
+    const buf = await f.arrayBuffer();
+    entries.push({ path: `scripts/${relPath(f)}`, bytes: new Uint8Array(buf) });
+  }
+
+  const manifest = JSON.stringify({
+    name,
+    entry,
+    totalFiles: files.length,
+    files: files.map(relPath)
+  }, null, 2);
+  entries.push({ path: 'manifest.json', bytes: enc(manifest) });
+
+  const blob = makeZip(entries);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${name}.zip`;
+  a.click();
+  document.getElementById('status').textContent = `Berhasil download ${name}.zip (${entries.length} item).`;
+}
+</script>
+</body>
+</html>
